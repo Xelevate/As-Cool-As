@@ -35,9 +35,25 @@ card pulses. Each screen presses **Alarm armed** once — browsers block sound u
 click. The dropdown beside it sets scope: the TL watches the whole floor, an agent
 picks their own PC.
 
-## Connecting the Google Sheet
+## The connected sheet
 
-Settings → **Live Google Sheet** → paste either link:
+The ACA form responses sheet is already wired in as the default, so every screen
+picks it up with nothing to configure:
+
+| setting | value |
+|---|---|
+| columns | `Timestamp` (0), `Agent name` (1), `User` (2) |
+| transfers per row | 1 — the form has no count column |
+| date order | Day/Month/Year |
+| poll interval | 60s |
+| endpoint | `gviz/tq?tqx=out:csv`, which sends `Cache-Control: no-store` |
+
+A row keeps **both** identities as submitted: the login code it was sent on and the
+name that sent it. Agents regularly work a code that is not their own, so the user
+board counts by code (what ACA logs out) and the agent board counts by name — the same
+row can land in different positions on the two boards, which is correct.
+
+To point it at a different sheet, Settings → **Live Google Sheet** → paste either link:
 
 - the normal sheet link (`.../spreadsheets/d/<ID>/edit#gid=0`), or
 - a *publish to web* CSV link.

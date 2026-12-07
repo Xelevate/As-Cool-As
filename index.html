@@ -406,12 +406,15 @@ const DEFAULT_SEATS = [
 ];
 
 const DEFAULT_SHEET = {
-  url: "",          // published CSV or a normal Google Sheet link
-  by: "user",       // the identifier column holds a login code or an agent name
-  fmt: "mdy",       // date order used by the sheet
-  ts: 0, id: 1, cnt: 2,
+  /* ACA form responses. Read-only; the sheet is shared "anyone with the link". */
+  url: "https://docs.google.com/spreadsheets/d/1oPQDoj3piYxDmHOpGoLX1lStdLFh347vRp6lRLTVlc0/edit?gid=1077515661#gid=1077515661",
+  fmt: "dmy",       // the form writes 07/12/2026, day first
+  ts: 0,            // Timestamp
+  agent: 1,         // Agent name
+  user: 2,          // User
+  cnt: -1,          // no count column: one transfer per row
   every: 60,        // seconds between pulls
-  mapped: false
+  mapped: true
 };
 
 const S = {
@@ -883,15 +886,25 @@ function rankRow(pos, title, sub, value, max, st, vacant) {
 
 function renderRanks(info, agg) {
   const live = S.seats.filter(s => s.user);
-  /* agents ranked by their own transfers, wherever they sat */
-  const agents = live.filter(s => s.agent).map(s => ({
-    name: s.agent, pc: s.pc, user: s.user, total: agg.byAgent.get(s.agent) || 0
-  }));
+  /* agents ranked by their own transfers, on whichever code they used */
+  const names = new Set();
+  live.forEach(s => { if (s.agent) names.add(s.agent); });
+  S.events.forEach(e => { if (e.agent && e.agent !== "unknown") names.add(e.agent); });
+  const agents = [...names].map(name => {
+    const seat = live.find(s => s.agent === name);
+    const codes = new Set(S.events.filter(e => e.agent === name && e.user).map(e => e.user));
+    return { name, seat, codes, total: agg.byAgent.get(name) || 0 };
+  });
   const maxA = Math.max(1, ...agents.map(a => a.total));
   agents.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   const ab = $("agentRank"); ab.textContent = "";
   if (!agents.length) ab.appendChild(el("div", "note", "No agents assigned yet."));
-  agents.forEach((a, i) => ab.appendChild(rankRow(i + 1, a.name, "PC " + a.pc + " · user " + a.user, a.total, maxA, statusFor(a.total, info), false)));
+  agents.forEach((a, i) => {
+    const extra = a.codes.size > 1 ? " · " + a.codes.size + " codes used" : "";
+    const sub = a.seat ? "PC " + a.seat.pc + " · user " + a.seat.user + extra
+      : (a.codes.size ? "not on the map · " + [...a.codes].join(", ") : "not on the map");
+    ab.appendChild(rankRow(i + 1, a.name, sub, a.total, maxA, a.seat ? statusFor(a.total, info) : "idle", !a.seat));
+  });
 
   /* login codes ranked — fixed to the PC, this is what the client logs out */
   const users = live.map(s => ({ user: s.user, pc: s.pc, agent: s.agent, total: agg.byUser.get(s.user) || 0 }));
@@ -1087,24 +1100,22 @@ function openSettings() {
     fsS.appendChild(field("Sheet link — the published CSV link, or just the normal sheet link", iUrl));
     const g2 = el("div", "grid2");
     const iEvery = input("number", S.sheet.every, { min: "15", step: "5" });
-    const sBy = document.createElement("select");
-    [["user", "a login code"], ["agent", "an agent name"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sBy.appendChild(o); });
-    sBy.value = S.sheet.by;
     const sFmt = document.createElement("select");
-    [["mdy", "Month/Day/Year"], ["dmy", "Day/Month/Year"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sFmt.appendChild(o); });
+    [["dmy", "Day/Month/Year"], ["mdy", "Month/Day/Year"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sFmt.appendChild(o); });
     sFmt.value = S.sheet.fmt;
     const iTs = input("number", S.sheet.ts, { min: "0", step: "1" });
-    const iId = input("number", S.sheet.id, { min: "0", step: "1" });
+    const iAg = input("number", S.sheet.agent, { min: "-1", step: "1" });
+    const iUs = input("number", S.sheet.user, { min: "-1", step: "1" });
     const iCnt = input("number", S.sheet.cnt, { min: "-1", step: "1" });
     g2.appendChild(field("Read it every … seconds", iEvery));
-    g2.appendChild(field("The agent column holds", sBy));
     g2.appendChild(field("Date order in the sheet", sFmt));
-    g2.appendChild(field("Timestamp column number (0 = first)", iTs));
-    g2.appendChild(field("Identifier column number", iId));
-    g2.appendChild(field("Transfers column number (−1 = one per row)", iCnt));
+    g2.appendChild(field("Timestamp column (0 = first)", iTs));
+    g2.appendChild(field("Agent name column (−1 = none)", iAg));
+    g2.appendChild(field("Login code column (−1 = none)", iUs));
+    g2.appendChild(field("Transfers column (−1 = one per row)", iCnt));
     fsS.appendChild(g2);
     const sNote = el("div", "note");
-    sNote.appendChild(document.createTextNode("Columns are detected automatically on the first successful read; the numbers above are only there to correct it. "));
+    sNote.appendChild(document.createTextNode("Columns are detected automatically on the first successful read; the numbers above are only there to correct it. A row keeps the login code it was sent on and the name that sent it, so an agent working someone else's code is credited correctly on both boards. "));
     sNote.appendChild(el("b", null, "A normal sheet link is turned into Google's uncached CSV endpoint"));
     sNote.appendChild(document.createTextNode(", which reflects a form submission within seconds — a \u201cpublish to web\u201d link can lag up to 5 minutes. The sheet must be viewable by anyone with the link."));
     fsS.appendChild(sNote);
@@ -1112,11 +1123,11 @@ function openSettings() {
     bTest.addEventListener("click", async () => {
       S.sheet.url = iUrl.value.trim();
       S.sheet.every = Math.max(15, parseInt(iEvery.value, 10) || 60);
-      S.sheet.by = sBy.value; S.sheet.fmt = sFmt.value;
+      S.sheet.fmt = sFmt.value;
       S.sheet.ts = parseInt(iTs.value, 10) || 0;
-      S.sheet.id = parseInt(iId.value, 10) || 0;
-      S.sheet.cnt = parseInt(iCnt.value, 10);
-      if (isNaN(S.sheet.cnt)) S.sheet.cnt = -1;
+      S.sheet.agent = isNaN(parseInt(iAg.value, 10)) ? -1 : parseInt(iAg.value, 10);
+      S.sheet.user = isNaN(parseInt(iUs.value, 10)) ? -1 : parseInt(iUs.value, 10);
+      S.sheet.cnt = isNaN(parseInt(iCnt.value, 10)) ? -1 : parseInt(iCnt.value, 10);
       S.sheet.mapped = true;
       await store.saveConfig();
       startSheetTimer();
@@ -1175,9 +1186,10 @@ function openSettings() {
       const urlChanged = iUrl.value.trim() !== S.sheet.url;
       S.sheet.url = iUrl.value.trim();
       S.sheet.every = Math.max(15, parseInt(iEvery.value, 10) || 60);
-      S.sheet.by = sBy.value; S.sheet.fmt = sFmt.value;
+      S.sheet.fmt = sFmt.value;
       S.sheet.ts = parseInt(iTs.value, 10) || 0;
-      S.sheet.id = parseInt(iId.value, 10) || 0;
+      S.sheet.agent = isNaN(parseInt(iAg.value, 10)) ? -1 : parseInt(iAg.value, 10);
+      S.sheet.user = isNaN(parseInt(iUs.value, 10)) ? -1 : parseInt(iUs.value, 10);
       S.sheet.cnt = isNaN(parseInt(iCnt.value, 10)) ? -1 : parseInt(iCnt.value, 10);
       if (urlChanged) S.sheet.mapped = false;
       for (const r of rows) {
@@ -1256,38 +1268,45 @@ function normalizeSheetUrl(raw) {
 }
 
 function autoMap(head) {
-  const find = re => { const i = head.findIndex(h => re.test(h)); return i < 0 ? null : i; };
+  const find = re => { const i = head.findIndex(h => re.test(h)); return i < 0 ? -1 : i; };
   const ts = find(/time|stamp|date|تاريخ|وقت/i);
-  const id = find(/user|ext|login|code|رقم/i);
-  const ag = find(/agent|name|اسم/i);
-  const cnt = find(/transfer|sale|count|qty|how many|number/i);
   return {
-    ts: ts === null ? 0 : ts,
-    id: id !== null ? id : (ag !== null ? ag : (head.length > 1 ? 1 : 0)),
-    cnt: cnt !== null ? cnt : (head.length > 2 ? 2 : -1),
-    by: id !== null ? "user" : "agent"
+    ts: ts < 0 ? 0 : ts,
+    user: find(/user|ext|login|code|رقم/i),
+    agent: find(/agent|name|اسم/i),
+    cnt: find(/transfer|sale|count|qty|how many|number of/i)
   };
 }
 
+/* An agent can submit on any login code, and the sheet records both, so a row
+   keeps the code it was sent on AND the name that sent it. The seat is found
+   from the code, because the code is what the client logs out. */
 function rowsToEvents(rows, m, info) {
   const out = [], dmy = m.fmt === "dmy";
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
-    const rawId = String(row[m.id] || "").trim();
-    if (!rawId) continue;
     const ms = parseStamp(row[m.ts], dmy);
     if (ms === null) continue;
     if (ms < info.startMs || ms >= info.endMs) continue;
-    const seat = m.by === "user"
-      ? S.seats.find(x => x.user && x.user === rawId)
-      : S.seats.find(x => x.agent && x.agent.toLowerCase() === rawId.toLowerCase());
+
+    const rawUser = m.user >= 0 ? String(row[m.user] || "").trim() : "";
+    const rawAgent = m.agent >= 0 ? String(row[m.agent] || "").trim() : "";
+    if (!rawUser && !rawAgent) continue;
+
+    let seat = rawUser ? S.seats.find(x => x.user && x.user === rawUser) : null;
+    if (!seat && rawAgent) seat = S.seats.find(x => x.agent && x.agent.toLowerCase() === rawAgent.toLowerCase());
     if (!seat) continue;
+
     let n = m.cnt < 0 ? 1 : parseInt(String(row[m.cnt] || "1").replace(/[^0-9-]/g, ""), 10);
     if (isNaN(n) || n <= 0) n = 1;
+
     out.push({
       id: "s_" + r + "_" + hash(row.join("|")),
-      day: info.dayKey, ms, pc: seat.pc, user: seat.user,
-      agent: seat.agent || rawId, count: n, src: "sheet"
+      day: info.dayKey, ms,
+      pc: seat.pc,
+      user: rawUser || seat.user,
+      agent: rawAgent || seat.agent || "unknown",
+      count: n, src: "sheet"
     });
   }
   return out;
@@ -1312,7 +1331,7 @@ async function pullSheet(manual) {
 
     if (!S.sheet.mapped) {
       const guess = autoMap(rows[0].map(h => h.trim()));
-      S.sheet.ts = guess.ts; S.sheet.id = guess.id; S.sheet.cnt = guess.cnt; S.sheet.by = guess.by;
+      S.sheet.ts = guess.ts; S.sheet.agent = guess.agent; S.sheet.user = guess.user; S.sheet.cnt = guess.cnt;
       S.sheet.mapped = true;
       store.saveConfig();
     }
@@ -1385,20 +1404,19 @@ function openImport() {
     const fs = el("div", "fieldset");
     fs.appendChild(el("div", "lg", "Paste the rows"));
     const ta = el("textarea", "ta");
-    ta.placeholder = "Timestamp,Agent,User,Transfers\n07/12/2026 17:04:11,David,4137,1\n…";
+    ta.placeholder = "Timestamp,Agent name,User\n07/12/2026 17:04:11,David,4137\n…";
     fs.appendChild(ta);
 
     const g = el("div", "grid2");
-    const selTs = document.createElement("select"), selId = document.createElement("select"),
-      selCnt = document.createElement("select"), selMatch = document.createElement("select"),
+    const selTs = document.createElement("select"), selAg = document.createElement("select"),
+      selUs = document.createElement("select"), selCnt = document.createElement("select"),
       selFmt = document.createElement("select");
-    [["agent", "Agent name"], ["user", "Login code"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; selMatch.appendChild(o); });
-    [["mdy", "Month/Day/Year"], ["dmy", "Day/Month/Year"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; selFmt.appendChild(o); });
-    selMatch.value = "user";
+    [["dmy", "Day/Month/Year"], ["mdy", "Month/Day/Year"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; selFmt.appendChild(o); });
+    selFmt.value = S.sheet.fmt;
     g.appendChild(field("Timestamp column", selTs));
-    g.appendChild(field("Identifier column", selId));
+    g.appendChild(field("Agent name column", selAg));
+    g.appendChild(field("Login code column", selUs));
     g.appendChild(field("Transfers column", selCnt));
-    g.appendChild(field("Identifier is a", selMatch));
     g.appendChild(field("Date order in the sheet", selFmt));
     fs.appendChild(g);
     const prev = el("div", "note", "Paste something to see a preview.");
@@ -1410,22 +1428,23 @@ function openImport() {
       if (rows.length < 2) { parsed = null; prev.textContent = "Paste at least a header row and one data row."; return; }
       parsed = rows;
       const head = rows[0].map(h => h.trim());
-      [selTs, selId, selCnt].forEach(sel => {
+      [selTs, selAg, selUs, selCnt].forEach((sel, k) => {
         sel.textContent = "";
+        if (k > 0) { const o = document.createElement("option"); o.value = "-1"; o.textContent = "— none —"; sel.appendChild(o); }
         head.forEach((h, i) => { const o = document.createElement("option"); o.value = String(i); o.textContent = h || ("Column " + (i + 1)); sel.appendChild(o); });
       });
-      const find = re => { const i = head.findIndex(h => re.test(h)); return i < 0 ? null : String(i); };
-      selTs.value = find(/time|stamp|date|تاريخ|وقت/i) || "0";
-      selId.value = find(/user|ext|login|code|agent|name/i) || (head.length > 1 ? "1" : "0");
-      selCnt.value = find(/transfer|sale|count|qty|number|no\.?$/i) || (head.length > 2 ? "2" : "0");
-      if (/user|ext|login|code/i.test(head[+selId.value] || "")) selMatch.value = "user"; else selMatch.value = "agent";
+      const m = autoMap(head);
+      selTs.value = String(m.ts);
+      selAg.value = String(m.agent);
+      selUs.value = String(m.user);
+      selCnt.value = String(m.cnt);
       preview();
     }
     function build() {
       if (!parsed) return [];
       return rowsToEvents(parsed, {
-        ts: +selTs.value, id: +selId.value, cnt: +selCnt.value,
-        by: selMatch.value, fmt: selFmt.value
+        ts: +selTs.value, agent: +selAg.value, user: +selUs.value,
+        cnt: +selCnt.value, fmt: selFmt.value
       }, shiftInfo(cairoMs()));
     }
     function preview() {
@@ -1439,7 +1458,7 @@ function openImport() {
         hhmm(S.cfg.startMin) + "–" + hhmm(S.cfg.endMin) + ", or with an unknown name or code, are skipped."));
     }
     ta.addEventListener("input", fillSelects);
-    [selTs, selId, selCnt, selMatch, selFmt].forEach(s => s.addEventListener("change", preview));
+    [selTs, selAg, selUs, selCnt, selFmt].forEach(s => s.addEventListener("change", preview));
 
     const go = el("button", "btn primary", "Import rows");
     go.addEventListener("click", async () => {
