@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACA Transfers Tracker</title>
+<meta name="claude:search" content="A live call-centre floor board for the As Cool As (ACA) sales campaign. It shows a seat map of PC1 to PC14 with each agent name and login code, an hourly countdown clock, and a red, amber or green state per seat based on whether transfers keep pace with one per hour. Agents can be dragged between seats while login codes stay fixed, and two leaderboards rank agents and login codes. Also called a floor map, hourly pace tracker, transfer scoreboard or wallboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Saira:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a single-theme control-room wallboard - two leaderboards on top, the physical floor map below, everything encoded by a red/amber/green severity stripe. */
+:root{
+  color-scheme: dark;
+  --bg:#080d13;
+  --bg-2:#0c131b;
+  --panel:#111b25;
+  --panel-2:#16222e;
+  --raise:#1b2936;
+  --line:#243444;
+  --line-soft:#1b2836;
+  --ink:#e8f0f8;
+  --ink-2:#aebfd0;
+  --muted:#75899c;
+  --accent:#38bdf8;
+  --accent-dim:#0b4a66;
+  --ok:#2bd97a;
+  --ok-bg:#0f2e20;
+  --warn:#fcc02e;
+  --warn-bg:#342607;
+  --bad:#ff4d5e;
+  --bad-bg:#3a0f16;
+  --idle:#44586b;
+  --font-display:'Saira',system-ui,sans-serif;
+  --font-body:'IBM Plex Sans',system-ui,sans-serif;
+  --font-mono:'IBM Plex Mono',ui-monospace,monospace;
+  --r:12px;
+  --r-s:8px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  background:
+    radial-gradient(1100px 600px at 12% -8%, #0f2436 0%, transparent 60%),
+    radial-gradient(900px 500px at 92% 0%, #15202c 0%, transparent 55%),
+    var(--bg);
+  color:var(--ink);
+  font-family:var(--font-body);
+  font-size:14px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+}
+button,select,input,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.hidden{display:none !important}
+
+.wrap{max-width:1680px;margin:0 auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:14px}
+
+/* ---------- top bar ---------- */
+.topbar{
+  display:flex;flex-wrap:wrap;align-items:center;gap:14px;
+  background:linear-gradient(180deg,var(--panel-2),var(--panel));
+  border:1px solid var(--line);border-radius:var(--r);
+  padding:12px 14px;
+}
+.brand{display:flex;align-items:center;gap:12px;min-width:220px;flex:1 1 220px}
+.logo{
+  width:46px;height:46px;flex:none;display:grid;place-items:center;
+  border-radius:10px;background:linear-gradient(145deg,#0ea5e9,#0369a1);
+  font-family:var(--font-display);font-weight:800;letter-spacing:.5px;color:#02121c;font-size:15px;
+  box-shadow:0 0 0 1px #0b4a66, 0 6px 18px -8px #0ea5e9;
+}
+.brand h1{font-size:19px;font-weight:700;letter-spacing:.2px}
+.brand .sub{margin:1px 0 0;color:var(--muted);font-size:11.5px;letter-spacing:.6px;text-transform:uppercase}
+
+.hourbox{
+  flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:4px;
+  padding:8px 22px;border-radius:var(--r);
+  background:var(--bg-2);border:1px solid var(--line);
+  min-width:240px;
+}
+.hourbox .lbl{font-family:var(--font-display);font-size:11px;letter-spacing:1.6px;color:var(--muted);text-transform:uppercase}
+.hourbox .cd{font-family:var(--font-display);font-size:40px;font-weight:700;line-height:1;letter-spacing:1px;font-variant-numeric:tabular-nums}
+.hourbox.warnstate .cd{color:var(--warn)}
+.hourbox.critstate .cd{color:var(--bad)}
+.hourbox .rng{font-family:var(--font-mono);font-size:11px;color:var(--ink-2)}
+.hbar{width:100%;height:4px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:2px}
+.hbar i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .5s linear}
+.hourbox.warnstate .hbar i{background:var(--warn)}
+.hourbox.critstate .hbar i{background:var(--bad)}
+
+.topright{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:1 1 300px}
+.clock{display:flex;flex-direction:column;align-items:flex-end;line-height:1.1;margin-right:4px}
+.clock b{font-family:var(--font-mono);font-size:18px;font-weight:500;font-variant-numeric:tabular-nums}
+.clock small{color:var(--muted);font-size:10px;letter-spacing:1.4px;text-transform:uppercase}
+
+.btn{
+  background:var(--raise);border:1px solid var(--line);color:var(--ink-2);
+  padding:8px 12px;border-radius:var(--r-s);font-size:12.5px;font-weight:500;
+  display:inline-flex;align-items:center;gap:7px;transition:.15s;
+}
+.btn:hover{background:#223344;color:var(--ink);border-color:#33485e}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#04202e;font-weight:600}
+.btn.primary:hover{background:#7dd3fc;border-color:#7dd3fc}
+.btn.live{border-color:var(--ok);color:var(--ok)}
+.btn.off{border-color:var(--bad);color:var(--bad)}
+.btn.sm{padding:5px 9px;font-size:11.5px}
+.sel{background:var(--raise);border:1px solid var(--line);color:var(--ink-2);padding:8px 10px;border-radius:var(--r-s);font-size:12.5px}
+
+/* ---------- alert bar ---------- */
+.alertbar{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  background:linear-gradient(90deg,var(--bad-bg),#240a10);
+  border:1px solid #7a1f2b;border-left:5px solid var(--bad);
+  border-radius:var(--r);padding:11px 14px;
+  animation:pulseAlert 1.1s ease-in-out infinite;
+}
+@keyframes pulseAlert{0%,100%{box-shadow:0 0 0 0 rgba(255,77,94,.35)}50%{box-shadow:0 0 0 7px rgba(255,77,94,0)}}
+.alertbar .tag{
+  font-family:var(--font-display);font-weight:800;letter-spacing:2px;font-size:12px;
+  background:var(--bad);color:#2a0007;padding:4px 10px;border-radius:5px;flex:none
+}
+.alertbar .txt{font-size:13px;color:#ffd9dd;flex:1 1 300px}
+.alertbar .txt b{color:#fff}
+
+/* ---------- kpis ---------- */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:11px 13px;position:relative;overflow:hidden}
+.kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--idle)}
+.kpi.k-ok::before{background:var(--ok)} .kpi.k-warn::before{background:var(--warn)}
+.kpi.k-bad::before{background:var(--bad)} .kpi.k-acc::before{background:var(--accent)}
+.kpi .t{font-size:10.5px;letter-spacing:1.3px;text-transform:uppercase;color:var(--muted)}
+.kpi .v{font-family:var(--font-display);font-size:28px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:11.5px;color:var(--ink-2)}
+.kpi.k-ok .v{color:var(--ok)} .kpi.k-warn .v{color:var(--warn)} .kpi.k-bad .v{color:var(--bad)}
+
+/* ---------- panels ---------- */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.panel>header{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 14px;border-bottom:1px solid var(--line-soft);background:var(--panel-2)
+}
+.panel>header h2{font-size:13px;font-weight:700;letter-spacing:1.8px;text-transform:uppercase;color:var(--ink)}
+.panel>header .hint{font-size:11px;color:var(--muted)}
+.panel .body{padding:12px 14px}
+
+.boards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:900px){.boards{grid-template-columns:1fr}}
+
+/* ---------- ranking rows ---------- */
+.rank-list{display:flex;flex-direction:column;gap:5px}
+.rrow{
+  display:grid;grid-template-columns:26px 1fr 76px 46px;align-items:center;gap:9px;
+  background:var(--bg-2);border:1px solid var(--line-soft);border-left:4px solid var(--idle);
+  border-radius:var(--r-s);padding:6px 9px;transition:.25s;
+}
+.rrow.s-green{border-left-color:var(--ok)} .rrow.s-yellow{border-left-color:var(--warn)}
+.rrow.s-red{border-left-color:var(--bad)} .rrow.s-idle{border-left-color:var(--idle)}
+.rrow .pos{font-family:var(--font-display);font-size:14px;font-weight:700;color:var(--muted);text-align:center}
+.rrow.top1 .pos{color:var(--warn)}
+.rrow .who{min-width:0}
+.rrow .who b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .who span{display:block;font-size:10.5px;color:var(--muted);font-family:var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .bar{height:7px;border-radius:99px;background:var(--line);overflow:hidden}
+.rrow .bar i{display:block;height:100%;border-radius:99px;transition:width .4s}
+.rrow.s-green .bar i{background:var(--ok)} .rrow.s-yellow .bar i{background:var(--warn)}
+.rrow.s-red .bar i{background:var(--bad)} .rrow.s-idle .bar i{background:var(--idle)}
+.rrow .n{font-family:var(--font-display);font-size:19px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.rrow.s-green .n{color:var(--ok)} .rrow.s-yellow .n{color:var(--warn)} .rrow.s-red .n{color:var(--bad)}
+.rrow.vacant{opacity:.42}
+
+/* ---------- floor map ---------- */
+.floorgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px}
+@media (max-width:760px){.floorgrid{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:9px}
+.coltag{font-family:var(--font-display);font-size:10.5px;letter-spacing:1.8px;text-transform:uppercase;color:var(--muted);padding-left:2px}
+
+.seat{
+  position:relative;display:grid;gap:7px;
+  grid-template-columns:1fr auto;grid-template-areas:"head head" "who nums" "hrs hrs";
+  background:linear-gradient(180deg,var(--panel-2),var(--bg-2));
+  border:1px solid var(--line);border-left:5px solid var(--idle);
+  border-radius:var(--r);padding:9px 11px;transition:border-color .3s, box-shadow .3s, transform .12s;
+}
+.seat.s-green{border-left-color:var(--ok);box-shadow:inset 0 0 36px -22px var(--ok)}
+.seat.s-yellow{border-left-color:var(--warn);box-shadow:inset 0 0 36px -22px var(--warn)}
+.seat.s-red{border-left-color:var(--bad);box-shadow:inset 0 0 36px -20px var(--bad)}
+.seat.alarming{animation:seatAlarm 1s ease-in-out infinite;border-color:#8a2330}
+@keyframes seatAlarm{0%,100%{box-shadow:0 0 0 0 rgba(255,77,94,.0),inset 0 0 40px -20px var(--bad)}50%{box-shadow:0 0 0 6px rgba(255,77,94,.22),inset 0 0 40px -10px var(--bad)}}
+.seat.vacant{opacity:.45;border-left-color:var(--line);padding:7px 11px}
+.seat.vacant .big{font-size:20px;color:var(--muted)}
+.seat.droptarget{border-color:var(--accent);transform:scale(1.015);box-shadow:0 0 0 2px var(--accent-dim)}
+.seat.picked{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-dim)}
+
+.seat .head{grid-area:head;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.seat .pc{font-family:var(--font-display);font-size:12px;font-weight:700;letter-spacing:1.4px;color:var(--ink-2)}
+.seat .badges{display:flex;align-items:center;gap:6px}
+.pill{font-size:9.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;padding:2.5px 7px;border-radius:99px;border:1px solid}
+.pill.s-green{color:var(--ok);border-color:#1b6b43;background:var(--ok-bg)}
+.pill.s-yellow{color:var(--warn);border-color:#7a5c12;background:var(--warn-bg)}
+.pill.s-red{color:var(--bad);border-color:#7a1f2b;background:var(--bad-bg)}
+.pill.s-idle{color:var(--muted);border-color:var(--line);background:transparent}
+
+.seat .who{grid-area:who;min-width:0}
+.agentchip{
+  display:inline-flex;align-items:center;gap:7px;max-width:100%;
+  font-family:var(--font-display);font-size:17px;font-weight:700;letter-spacing:.2px;
+  background:var(--raise);border:1px dashed #33485e;border-radius:8px;
+  padding:3px 9px;cursor:grab;user-select:none;transition:.15s
+}
+.agentchip:hover{border-color:var(--accent);color:#fff}
+.agentchip:active{cursor:grabbing}
+.agentchip .grip{color:var(--muted);font-size:12px;letter-spacing:-1px;flex:none}
+.agentchip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agentchip.empty{font-weight:500;font-size:13px;color:var(--muted);font-family:var(--font-body)}
+.seat .user{display:block;margin-top:4px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2)}
+.seat .user b{color:var(--accent);font-weight:600}
+
+.seat .nums{grid-area:nums;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.seat .big{font-family:var(--font-display);font-size:30px;font-weight:800;line-height:.95;font-variant-numeric:tabular-nums}
+.seat.s-green .big{color:var(--ok)} .seat.s-yellow .big{color:var(--warn)} .seat.s-red .big{color:var(--bad)}
+.seat .req{font-size:10.5px;color:var(--muted);font-family:var(--font-mono);white-space:nowrap}
+.seat .btns{display:flex;gap:4px}
+.ib{width:26px;height:24px;display:grid;place-items:center;border-radius:6px;background:var(--raise);border:1px solid var(--line);color:var(--ink-2);font-size:14px;line-height:1;padding:0}
+.ib:hover{background:#28394a;color:#fff}
+.ib.plus:hover{background:var(--ok);color:#042; border-color:var(--ok)}
+
+.seat .hrs{grid-area:hrs;display:grid;gap:3px;grid-auto-flow:column;grid-auto-columns:1fr}
+.hcell{
+  height:17px;border-radius:4px;display:grid;place-items:center;
+  font-family:var(--font-mono);font-size:9.5px;font-weight:600;
+  background:#101a24;border:1px solid var(--line-soft);color:var(--muted)
+}
+.hcell.met{background:var(--ok-bg);border-color:#1b6b43;color:var(--ok)}
+.hcell.miss{background:var(--bad-bg);border-color:#6b1c27;color:#ff8d98}
+.hcell.now{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-dim);color:var(--ink)}
+.hcell.future{opacity:.35}
+
+.tlrow{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0 16px;color:var(--muted)}
+.tlrow .arrow{font-size:20px;line-height:1;color:var(--accent)}
+.tlrow .fig{font-size:26px;line-height:1}
+.tlrow .lb{font-family:var(--font-display);font-size:11px;letter-spacing:2.4px;text-transform:uppercase}
+
+/* ---------- drawers ---------- */
+.scrim{position:fixed;inset:0;background:rgba(2,6,10,.72);backdrop-filter:blur(3px);z-index:40}
+.drawer{
+  position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);z-index:41;
+  background:var(--bg-2);border-left:1px solid var(--line);
+  display:flex;flex-direction:column;
+}
+.drawer>header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--panel-2)}
+.drawer>header h2{font-size:14px;letter-spacing:1.6px;text-transform:uppercase}
+.drawer .scroll{overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+.fieldset{border:1px solid var(--line-soft);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--panel)}
+.fieldset>.lg{font-family:var(--font-display);font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:var(--accent)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--muted)}
+label.f input,label.f select,textarea.ta{
+  background:var(--bg);border:1px solid var(--line);border-radius:var(--r-s);
+  padding:8px 10px;font-size:13px;color:var(--ink);width:100%
+}
+textarea.ta{min-height:150px;font-family:var(--font-mono);font-size:11.5px;resize:vertical}
+.note{font-size:11.5px;color:var(--muted);line-height:1.5}
+.note b{color:var(--ink-2)}
+.rostertable{width:100%;border-collapse:collapse;font-size:12.5px}
+.rostertable th{text-align:left;font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);padding:4px 5px;font-weight:600}
+.rostertable td{padding:3px 4px}
+.rostertable input{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font-size:12.5px;color:var(--ink);width:100%}
+.rostertable td.pcc{font-family:var(--font-display);font-weight:700;color:var(--ink-2);width:48px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-2)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:10px;height:10px;border-radius:3px;display:inline-block}
+.toast{
+  position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:60;
+  background:var(--raise);border:1px solid var(--line);border-left:4px solid var(--accent);
+  padding:10px 16px;border-radius:var(--r-s);font-size:13px;box-shadow:0 12px 30px -12px #000
+}
+.statusline{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--muted);padding:0 2px}
+.dotlive{width:7px;height:7px;border-radius:99px;background:var(--ok);display:inline-block;margin-right:5px}
+.dotlive.off{background:var(--muted)}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none !important;transition:none !important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">ACA</div>
+      <div>
+        <h1>ACA Transfers Tracker</h1>
+        <p class="sub">As Cool As &middot; Cairo floor &middot; 1 transfer / agent / hour</p>
+      </div>
+    </div>
+
+    <div class="hourbox" id="hourBox">
+      <div class="lbl">Hour <span id="hourNum">—</span> of <span id="hourTot">9</span></div>
+      <div class="cd mono" id="countdown">--:--</div>
+      <div class="rng" id="hourRange">shift not started</div>
+      <div class="hbar"><i id="hourBar" style="width:0%"></i></div>
+    </div>
+
+    <div class="topright">
+      <div class="clock"><b id="cairoClock">--:--:--</b><small>Cairo time</small></div>
+      <select class="sel" id="whoAmI" title="Who is watching this screen"></select>
+      <button class="btn" id="soundBtn">🔕 Alarm off</button>
+      <button class="btn" id="btnImport">Import sheet</button>
+      <button class="btn" id="btnSettings">⚙ Settings</button>
+    </div>
+  </header>
+
+  <div class="alertbar hidden" id="alertBar">
+    <span class="tag">ALARM</span>
+    <span class="txt" id="alertText"></span>
+    <button class="btn sm" id="snoozeBtn">Silence for 5 min</button>
+  </div>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="boards">
+    <div class="panel">
+      <header>
+        <h2>Agent ranking</h2>
+        <span class="hint">transfers follow the person</span>
+      </header>
+      <div class="body"><div class="rank-list" id="agentRank"></div></div>
+    </div>
+    <div class="panel">
+      <header>
+        <h2>User ranking</h2>
+        <span class="hint">transfers follow the login code</span>
+      </header>
+      <div class="body"><div class="rank-list" id="userRank"></div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <header>
+      <h2>Floor map</h2>
+      <span class="hint">drag an agent name onto another seat to swap &middot; login codes stay with the PC</span>
+    </header>
+    <div class="floorgrid">
+      <div class="col">
+        <div class="coltag">PC 14 — 08 &nbsp;/&nbsp; left row</div>
+        <div id="colLeft" style="display:flex;flex-direction:column;gap:9px"></div>
+      </div>
+      <div class="col">
+        <div class="coltag">PC 07 — 01 &nbsp;/&nbsp; right row</div>
+        <div id="colRight" style="display:flex;flex-direction:column;gap:9px"></div>
+      </div>
+    </div>
+    <div class="tlrow">
+      <div class="arrow">▲</div>
+      <div class="fig">🧍</div>
+      <div class="lb">Me &middot; Team Leader</div>
+    </div>
+  </section>
+
+  <div class="statusline">
+    <span><i class="dotlive off" id="syncDot"></i><span id="syncText">starting…</span></span>
+    <span><i class="dotlive off" id="sheetDot"></i><span id="sheetText">Google Sheet not connected</span></span>
+    <button class="btn sm" id="btnSync">Sync now</button>
+    <span class="legend">
+      <span><i class="sw" style="background:var(--ok)"></i> ahead of pace</span>
+      <span><i class="sw" style="background:var(--warn)"></i> exactly on pace, no buffer</span>
+      <span><i class="sw" style="background:var(--bad)"></i> behind — logout risk</span>
+    </span>
+  </div>
+</div>
+
+<div id="overlays"></div>
+<script>
+"use strict";
+/* ============================================================
+   ACA Transfers Tracker
+   ============================================================ */
+
+const DEFAULT_CFG = {
+  startMin: 16 * 60 + 30,   // 16:30 Cairo
+  endMin:    1 * 60 + 30,   // 01:30 Cairo (next day)
+  target: 1,                // transfers required per agent per hour
+  alertMin: 15              // alarm when a red seat has <= this many minutes left
+};
+
+const DEFAULT_SEATS = [
+  { pc: 1,  user: "4137", agent: "David"  },
+  { pc: 2,  user: "4142", agent: "Zack"   },
+  { pc: 3,  user: "4139", agent: "Jason"  },
+  { pc: 4,  user: "4138", agent: "James"  },
+  { pc: 5,  user: "4136", agent: "Adam"   },
+  { pc: 6,  user: "3180", agent: "Yuna"   },
+  { pc: 7,  user: "4140", agent: "Sandra" },
+  { pc: 8,  user: "", agent: "" },
+  { pc: 9,  user: "", agent: "" },
+  { pc: 10, user: "", agent: "" },
+  { pc: 11, user: "", agent: "" },
+  { pc: 12, user: "", agent: "" },
+  { pc: 13, user: "", agent: "" },
+  { pc: 14, user: "", agent: "" }
+];
+
+const DEFAULT_SHEET = {
+  url: "",          // published CSV or a normal Google Sheet link
+  by: "user",       // the identifier column holds a login code or an agent name
+  fmt: "mdy",       // date order used by the sheet
+  ts: 0, id: 1, cnt: 2,
+  every: 60,        // seconds between pulls
+  mapped: false
+};
+
+const S = {
+  cfg: { ...DEFAULT_CFG },
+  sheet: { ...DEFAULT_SHEET },
+  sheetState: { status: "idle", at: 0, msg: "", rows: 0 },
+  seats: DEFAULT_SEATS.map(s => ({ ...s })),
+  events: [],
+  dayKey: "",
+  mode: "local",
+  canWrite: true,
+  picked: null,
+  dragging: false,
+  snoozeUntil: 0,
+  soundOn: false,
+  watcher: "floor"
+};
+
+/* ---------- small helpers ---------- */
+const $ = id => document.getElementById(id);
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
+function pad(n) { return String(n).padStart(2, "0"); }
+function hhmm(min) { min = ((min % 1440) + 1440) % 1440; return pad(Math.floor(min / 60)) + ":" + pad(min % 60); }
+function minFromInput(v) { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ""); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0; return h.toString(36); }
+
+/* ---------- Cairo wall-clock ----------
+   Everything is computed in "Cairo milliseconds": the Cairo wall clock
+   expressed as a UTC timestamp, so date arithmetic is plain arithmetic. */
+const CAIRO_FMT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+});
+function cairoParts(d) {
+  const o = {};
+  for (const p of CAIRO_FMT.formatToParts(d || new Date())) if (p.type !== "literal") o[p.type] = p.value;
+  let H = parseInt(o.hour, 10); if (H === 24) H = 0;
+  return { y: +o.year, mo: +o.month, d: +o.day, H: H, M: +o.minute, s: +o.second };
+}
+function cairoMs(d) { const p = cairoParts(d); return Date.UTC(p.y, p.mo - 1, p.d, p.H, p.M, p.s); }
+function dayKeyOf(ms) { const d = new Date(ms); return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()); }
+
+/* ---------- shift maths ---------- */
+function shiftLenMin(cfg) {
+  let len = cfg.endMin - cfg.startMin;
+  if (len <= 0) len += 1440;
+  return len;
+}
+function shiftHours(cfg) { return Math.max(1, Math.round(shiftLenMin(cfg) / 60)); }
+
+function shiftInfo(nowMs) {
+  const cfg = S.cfg;
+  const len = shiftLenMin(cfg);
+  const d = new Date(nowMs);
+  const midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const minOfDay = (nowMs - midnight) / 60000;
+
+  let startMs;
+  if (minOfDay >= cfg.startMin) startMs = midnight + cfg.startMin * 60000;
+  else startMs = midnight - 86400000 + cfg.startMin * 60000;
+
+  let endMs = startMs + len * 60000;
+  const hours = shiftHours(cfg);
+  let nextStartMs = minOfDay >= cfg.startMin ? startMs + 86400000 : midnight + cfg.startMin * 60000;
+
+  /* Once last night's shift is over and the next one is close, roll the board
+     forward so the floor opens on a clean sheet instead of yesterday's totals. */
+  const REVIEW_CUTOFF = 3 * 3600000;
+  let ended = nowMs >= endMs;
+  if (ended && nextStartMs - nowMs <= REVIEW_CUTOFF) {
+    startMs = nextStartMs;
+    endMs = startMs + len * 60000;
+    nextStartMs = startMs + 86400000;
+    ended = false;
+  }
+
+  const elapsedMs = nowMs - startMs;
+  const inShift = elapsedMs >= 0 && nowMs < endMs;
+
+  let hourIdx, msLeftInHour;
+  if (inShift) {
+    hourIdx = Math.min(hours, Math.floor(elapsedMs / 3600000) + 1);
+    msLeftInHour = 3600000 - (elapsedMs % 3600000);
+  } else {
+    hourIdx = ended ? hours : 0;
+    msLeftInHour = 0;
+  }
+
+  return {
+    startMs, endMs, len, hours, inShift, ended,
+    before: !inShift && !ended,
+    hourIdx, msLeftInHour, elapsedMs,
+    nextStartMs,
+    dayKey: dayKeyOf(startMs)
+  };
+}
+
+/* required cumulative transfers by the end of hour h */
+function requiredAt(h) { return h * S.cfg.target; }
+
+/* the colour rule:
+   more than required  -> green (has a buffer)
+   exactly required    -> yellow (met it, no buffer)
+   less than required  -> red (logout risk)              */
+function statusFor(total, info) {
+  if (info.before) return "idle";
+  if (info.ended) return total >= requiredAt(info.hours) ? "green" : "red";
+  if (!info.inShift) return "idle";
+  const need = requiredAt(info.hourIdx);
+  if (total > need) return "green";
+  if (total === need) return "yellow";
+  return "red";
+}
+
+/* ---------- storage ---------- */
+const store = {
+  db: null,
+  unsubEvents: null,
+  async init() {
+    try {
+      if (window.claude && typeof window.claude.use === "function") {
+        const db = await window.claude.use("db");
+        if (db) { this.db = db; S.mode = "db"; return; }
+      }
+    } catch (e) { /* fall through to local */ }
+    S.mode = "local";
+  },
+  /* --- config --- */
+  async loadConfig() {
+    if (this.db) {
+      try {
+        const snap = await this.db.doc("config/main").get();
+        const data = snap && (typeof snap.data === "function" ? snap.data() : snap);
+        if (data && data.seats) return data;
+      } catch (e) { }
+      return null;
+    }
+    try { return JSON.parse(localStorage.getItem("aca.config") || "null"); } catch (e) { return null; }
+  },
+  async saveConfig() {
+    const payload = { seats: S.seats, cfg: S.cfg, sheet: S.sheet, updatedAt: Date.now() };
+    if (this.db) {
+      try { await this.db.doc("config/main").set(payload); }
+      catch (e) { S.canWrite = false; setSync(); toast("Saved on this screen only — you do not have write access."); }
+      return;
+    }
+    try { localStorage.setItem("aca.config", JSON.stringify(payload)); } catch (e) { }
+  },
+  /* --- events --- */
+  subscribe(dayKey, cb) {
+    if (this.unsubEvents) { try { this.unsubEvents(); } catch (e) { } this.unsubEvents = null; }
+    if (this.db) {
+      try {
+        const q = this.db.collection("events").where("day", "==", dayKey);
+        this.unsubEvents = q.onSnapshot(snap => cb(toArray(snap)), () => cb(localEvents(dayKey)));
+        return;
+      } catch (e) { }
+    }
+    cb(localEvents(dayKey));
+  },
+  async addEvent(ev) {
+    if (this.db) {
+      try { await this.db.collection("events").doc(ev.id).set(ev); return true; }
+      catch (e) { S.canWrite = false; setSync(); toast("Could not save — you do not have write access to this board."); return false; }
+    }
+    const list = localEvents(ev.day).filter(x => x.id !== ev.id);
+    list.push(ev);
+    try { localStorage.setItem("aca.events." + ev.day, JSON.stringify(list)); } catch (e) { }
+    S.events = list; renderAll();
+    return true;
+  },
+  async addMany(evs) {
+    if (!evs.length) return 0;
+    if (this.db) {
+      let ok = 0;
+      for (const ev of evs) { if (await this.addEvent(ev)) ok++; }
+      return ok;
+    }
+    const day = evs[0].day;
+    const map = new Map(localEvents(day).map(x => [x.id, x]));
+    evs.forEach(e => map.set(e.id, e));
+    const list = [...map.values()];
+    try { localStorage.setItem("aca.events." + day, JSON.stringify(list)); } catch (e) { }
+    S.events = list; renderAll();
+    return evs.length;
+  },
+  async removeEvent(id, day) {
+    if (this.db) {
+      try { await this.db.collection("events").doc(id).delete(); return; } catch (e) { S.canWrite = false; setSync(); return; }
+    }
+    const list = localEvents(day).filter(x => x.id !== id);
+    try { localStorage.setItem("aca.events." + day, JSON.stringify(list)); } catch (e) { }
+    S.events = list; renderAll();
+  },
+  async clearDay(day) {
+    const ids = S.events.map(e => e.id);
+    if (this.db) { for (const id of ids) { try { await this.db.collection("events").doc(id).delete(); } catch (e) { } } return; }
+    try { localStorage.removeItem("aca.events." + day); } catch (e) { }
+    S.events = []; renderAll();
+  }
+};
+function toArray(snap) {
+  if (!snap) return [];
+  const docs = Array.isArray(snap) ? snap : (Array.isArray(snap.docs) ? snap.docs : []);
+  return docs.map(d => (d && typeof d.data === "function") ? d.data() : d).filter(Boolean);
+}
+function localEvents(day) {
+  try { return JSON.parse(localStorage.getItem("aca.events." + day) || "[]"); } catch (e) { return []; }
+}
+
+/* ---------- aggregation ---------- */
+function seatByPc(pc) { return S.seats.find(s => s.pc === pc); }
+
+function aggregate(info) {
+  const byUser = new Map(), byAgent = new Map();
+  const hourlyUser = new Map();
+  for (const ev of S.events) {
+    const n = Number(ev.count) || 0;
+    if (ev.user) byUser.set(ev.user, (byUser.get(ev.user) || 0) + n);
+    if (ev.agent) byAgent.set(ev.agent, (byAgent.get(ev.agent) || 0) + n);
+    const h = Math.min(info.hours, Math.max(1, Math.floor((ev.ms - info.startMs) / 3600000) + 1));
+    if (ev.user) {
+      if (!hourlyUser.has(ev.user)) hourlyUser.set(ev.user, new Array(info.hours).fill(0));
+      hourlyUser.get(ev.user)[h - 1] += n;
+    }
+  }
+  return { byUser, byAgent, hourlyUser };
+}
+
+/* ---------- rendering ---------- */
+const seatNodes = new Map();
+
+function buildSeat(seat) {
+  const n = el("div", "seat");
+  n.dataset.pc = String(seat.pc);
+
+  const head = el("div", "head");
+  head.appendChild(el("span", "pc", "PC " + pad(seat.pc)));
+  const badges = el("div", "badges");
+  const pill = el("span", "pill s-idle", "—");
+  badges.appendChild(pill);
+  head.appendChild(badges);
+
+  const who = el("div", "who");
+  const chip = el("div", "agentchip");
+  chip.setAttribute("draggable", "true");
+  chip.setAttribute("tabindex", "0");
+  chip.setAttribute("role", "button");
+  const grip = el("span", "grip", "⠿");
+  const nm = el("span", "nm", "");
+  chip.appendChild(grip); chip.appendChild(nm);
+  const user = el("div", "user");
+  who.appendChild(chip); who.appendChild(user);
+
+  const nums = el("div", "nums");
+  const big = el("div", "big mono", "0");
+  const req = el("div", "req", "");
+  const btns = el("div", "btns");
+  const minus = el("button", "ib", "−"); minus.title = "Remove one transfer";
+  const plus = el("button", "ib plus", "+"); plus.title = "Log one transfer";
+  btns.appendChild(minus); btns.appendChild(plus);
+  nums.appendChild(big); nums.appendChild(req); nums.appendChild(btns);
+
+  const hrs = el("div", "hrs");
+  const cells = [];
+
+  n.appendChild(head); n.appendChild(who); n.appendChild(nums); n.appendChild(hrs);
+
+  plus.addEventListener("click", () => logTransfer(seat.pc, 1));
+  minus.addEventListener("click", () => logTransfer(seat.pc, -1));
+
+  /* drag to swap agents; the login code never moves */
+  chip.addEventListener("dragstart", ev => {
+    S.dragging = true;
+    ev.dataTransfer.setData("text/plain", String(seat.pc));
+    ev.dataTransfer.effectAllowed = "move";
+    n.classList.add("picked");
+  });
+  chip.addEventListener("dragend", () => { S.dragging = false; n.classList.remove("picked"); clearDropHints(); });
+  chip.addEventListener("click", () => pickSeat(seat.pc));
+  chip.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pickSeat(seat.pc); } });
+
+  n.addEventListener("dragover", ev => { ev.preventDefault(); ev.dataTransfer.dropEffect = "move"; n.classList.add("droptarget"); });
+  n.addEventListener("dragleave", () => n.classList.remove("droptarget"));
+  n.addEventListener("drop", ev => {
+    ev.preventDefault(); n.classList.remove("droptarget");
+    const from = parseInt(ev.dataTransfer.getData("text/plain"), 10);
+    if (!isNaN(from)) swapAgents(from, seat.pc);
+  });
+
+  seatNodes.set(seat.pc, { root: n, pill, chip, nm, user, big, req, hrs, cells, plus, minus });
+  return n;
+}
+
+function buildFloor() {
+  seatNodes.clear();
+  const left = $("colLeft"), right = $("colRight");
+  left.textContent = ""; right.textContent = "";
+  for (let pc = 14; pc >= 8; pc--) { const s = seatByPc(pc); if (s) left.appendChild(buildSeat(s)); }
+  for (let pc = 7; pc >= 1; pc--) { const s = seatByPc(pc); if (s) right.appendChild(buildSeat(s)); }
+}
+
+function clearDropHints() { document.querySelectorAll(".seat.droptarget").forEach(n => n.classList.remove("droptarget")); }
+
+function pickSeat(pc) {
+  const seat = seatByPc(pc);
+  if (S.picked === null) {
+    if (!seat.agent) { toast("PC " + pc + " has no agent to move."); return; }
+    S.picked = pc;
+    seatNodes.forEach((o, k) => o.root.classList.toggle("picked", k === pc));
+    toast("Moving " + seat.agent + ". Click another seat to drop them there.");
+  } else if (S.picked === pc) {
+    S.picked = null;
+    seatNodes.forEach(o => o.root.classList.remove("picked"));
+  } else {
+    const from = S.picked; S.picked = null;
+    seatNodes.forEach(o => o.root.classList.remove("picked"));
+    swapAgents(from, pc);
+  }
+}
+
+async function swapAgents(fromPc, toPc) {
+  if (fromPc === toPc) return;
+  const a = seatByPc(fromPc), b = seatByPc(toPc);
+  if (!a || !b) return;
+  const tmp = a.agent; a.agent = b.agent; b.agent = tmp;
+  renderAll();
+  await store.saveConfig();
+  toast(
+    (a.agent ? a.agent : "Empty seat") + " → PC " + a.pc + " (" + (a.user || "no code") + ")   ·   " +
+    (b.agent ? b.agent : "Empty seat") + " → PC " + b.pc + " (" + (b.user || "no code") + ")"
+  );
+}
+
+async function logTransfer(pc, delta) {
+  const seat = seatByPc(pc);
+  if (!seat || !seat.user) { toast("Assign a login code to PC " + pc + " first (Settings)."); return; }
+  const info = shiftInfo(cairoMs());
+  if (delta < 0) {
+    const mine = S.events.filter(e => e.user === seat.user).sort((x, y) => y.ms - x.ms);
+    if (!mine.length) { toast("Nothing to remove on " + seat.user + "."); return; }
+    await store.removeEvent(mine[0].id, mine[0].day);
+    return;
+  }
+  const ms = cairoMs();
+  const ev = {
+    id: "m_" + ms + "_" + Math.random().toString(36).slice(2, 7),
+    day: info.dayKey, ms, pc: seat.pc, user: seat.user,
+    agent: seat.agent || "(vacant)", count: 1, src: "manual"
+  };
+  await store.addEvent(ev);
+}
+
+/* ---------- main render ---------- */
+function renderAll() {
+  const now = cairoMs();
+  const info = shiftInfo(now);
+  if (info.dayKey !== S.dayKey) { S.dayKey = info.dayKey; store.subscribe(S.dayKey, evs => { S.events = evs; renderAll(); }); }
+  const agg = aggregate(info);
+
+  renderHeader(info);
+  renderSeats(info, agg);
+  renderRanks(info, agg);
+  renderKpis(info, agg);
+  const alarms = collectAlarms(info, agg);
+  renderAlert(info, alarms);
+  driveAlarm(alarms);
+}
+
+function renderHeader(info) {
+  const p = cairoParts();
+  $("cairoClock").textContent = pad(p.H) + ":" + pad(p.M) + ":" + pad(p.s);
+  $("hourTot").textContent = String(info.hours);
+  const box = $("hourBox");
+  box.classList.remove("warnstate", "critstate");
+
+  if (info.inShift) {
+    $("hourNum").textContent = String(info.hourIdx);
+    const secs = Math.max(0, Math.floor(info.msLeftInHour / 1000));
+    $("countdown").textContent = pad(Math.floor(secs / 60)) + ":" + pad(secs % 60);
+    const hStart = S.cfg.startMin + (info.hourIdx - 1) * 60;
+    $("hourRange").textContent = hhmm(hStart) + " → " + hhmm(hStart + 60) + "  ·  need " + requiredAt(info.hourIdx) + " by now";
+    $("hourBar").style.width = (100 - (info.msLeftInHour / 3600000) * 100).toFixed(1) + "%";
+    if (secs <= S.cfg.alertMin * 60) box.classList.add(secs <= 300 ? "critstate" : "warnstate");
+  } else if (info.ended) {
+    $("hourNum").textContent = String(info.hours);
+    $("countdown").textContent = "DONE";
+    $("hourRange").textContent = "shift closed · EOD target " + requiredAt(info.hours) + " per agent";
+    $("hourBar").style.width = "100%";
+  } else {
+    const mins = Math.max(0, Math.round((info.nextStartMs - cairoMs()) / 60000));
+    $("hourNum").textContent = "—";
+    $("countdown").textContent = mins >= 60 ? Math.floor(mins / 60) + "h " + (mins % 60) + "m" : mins + "m";
+    $("hourRange").textContent = "until shift starts at " + hhmm(S.cfg.startMin);
+    $("hourBar").style.width = "0%";
+  }
+}
+
+function renderSeats(info, agg) {
+  for (const seat of S.seats) {
+    const o = seatNodes.get(seat.pc);
+    if (!o) continue;
+    const total = seat.user ? (agg.byUser.get(seat.user) || 0) : 0;
+    const vacant = !seat.user || !seat.agent;
+    const st = vacant ? "idle" : statusFor(total, info);
+
+    o.root.className = "seat s-" + st + (vacant ? " vacant" : "");
+    o.nm.textContent = seat.agent || "";
+    o.chip.classList.toggle("empty", !seat.agent);
+    if (!seat.agent) { o.nm.textContent = seat.user ? "unassigned seat" : "to be hired"; }
+    o.user.textContent = "";
+    if (seat.user) { o.user.appendChild(el("span", null, "USER ")); const b = el("b", null, seat.user); o.user.appendChild(b); }
+    else o.user.appendChild(el("span", null, "no login code"));
+
+    o.big.textContent = vacant && !seat.user ? "—" : String(total);
+    o.hrs.style.display = vacant ? "none" : "grid";
+    o.plus.parentNode.style.display = seat.user ? "flex" : "none";
+    const need = info.before ? requiredAt(1) : requiredAt(info.inShift ? info.hourIdx : info.hours);
+    const diff = total - need;
+    o.req.textContent = vacant ? "—" :
+      (info.before ? "needs " + need + " in H1"
+        : (diff > 0 ? "+" + diff + " buffer" : diff === 0 ? "on the line" : diff + " behind") + " · need " + need);
+
+    o.pill.className = "pill s-" + st;
+    o.pill.textContent = vacant ? "EMPTY" : st === "green" ? "AHEAD" : st === "yellow" ? "ON LINE" : st === "red" ? "BEHIND" : "IDLE";
+
+    /* hour strip */
+    const hrsArr = (seat.user && agg.hourlyUser.get(seat.user)) || new Array(info.hours).fill(0);
+    if (o.cells.length !== info.hours) {
+      o.hrs.textContent = ""; o.cells.length = 0;
+      for (let i = 0; i < info.hours; i++) { const c = el("div", "hcell", "0"); c.title = "Hour " + (i + 1); o.hrs.appendChild(c); o.cells.push(c); }
+    }
+    for (let i = 0; i < info.hours; i++) {
+      const c = o.cells[i], v = hrsArr[i] || 0;
+      c.textContent = String(v);
+      const hNo = i + 1;
+      let cls = "hcell";
+      if (vacant || info.before) cls += " future";
+      else if (info.inShift && hNo === info.hourIdx) cls += " now";
+      else if (hNo < (info.inShift ? info.hourIdx : info.hours + 1)) cls += v >= S.cfg.target ? " met" : " miss";
+      else cls += " future";
+      c.className = cls;
+      c.title = "Hour " + hNo + " (" + hhmm(S.cfg.startMin + i * 60) + "–" + hhmm(S.cfg.startMin + i * 60 + 60) + "): " + v;
+    }
+
+    const alarmOn = !vacant && st === "red" && info.inShift && info.msLeftInHour <= S.cfg.alertMin * 60000;
+    o.root.classList.toggle("alarming", alarmOn);
+  }
+}
+
+function rankRow(pos, title, sub, value, max, st, vacant) {
+  const r = el("div", "rrow s-" + st + (pos === 1 && value > 0 ? " top1" : "") + (vacant ? " vacant" : ""));
+  r.appendChild(el("div", "pos", vacant ? "·" : String(pos)));
+  const who = el("div", "who");
+  who.appendChild(el("b", null, title));
+  who.appendChild(el("span", null, sub));
+  r.appendChild(who);
+  const bar = el("div", "bar"); const i = el("i");
+  i.style.width = (max > 0 ? Math.round((value / max) * 100) : 0) + "%";
+  bar.appendChild(i); r.appendChild(bar);
+  r.appendChild(el("div", "n mono", String(value)));
+  return r;
+}
+
+function renderRanks(info, agg) {
+  const live = S.seats.filter(s => s.user);
+  /* agents ranked by their own transfers, wherever they sat */
+  const agents = live.filter(s => s.agent).map(s => ({
+    name: s.agent, pc: s.pc, user: s.user, total: agg.byAgent.get(s.agent) || 0
+  }));
+  const maxA = Math.max(1, ...agents.map(a => a.total));
+  agents.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+  const ab = $("agentRank"); ab.textContent = "";
+  if (!agents.length) ab.appendChild(el("div", "note", "No agents assigned yet."));
+  agents.forEach((a, i) => ab.appendChild(rankRow(i + 1, a.name, "PC " + a.pc + " · user " + a.user, a.total, maxA, statusFor(a.total, info), false)));
+
+  /* login codes ranked — fixed to the PC, this is what the client logs out */
+  const users = live.map(s => ({ user: s.user, pc: s.pc, agent: s.agent, total: agg.byUser.get(s.user) || 0 }));
+  const maxU = Math.max(1, ...users.map(u => u.total));
+  users.sort((a, b) => b.total - a.total || a.user.localeCompare(b.user));
+  const ub = $("userRank"); ub.textContent = "";
+  if (!users.length) ub.appendChild(el("div", "note", "No login codes assigned yet."));
+  users.forEach((u, i) => ub.appendChild(rankRow(i + 1, "User " + u.user, "PC " + u.pc + " · " + (u.agent || "vacant"), u.total, maxU, u.agent ? statusFor(u.total, info) : "idle", !u.agent)));
+}
+
+function renderKpis(info, agg) {
+  const live = S.seats.filter(s => s.user && s.agent);
+  let g = 0, y = 0, r = 0, total = 0;
+  for (const s of live) {
+    const t = agg.byUser.get(s.user) || 0; total += t;
+    const st = statusFor(t, info);
+    if (st === "green") g++; else if (st === "yellow") y++; else if (st === "red") r++;
+  }
+  const eodTarget = requiredAt(info.hours) * live.length;
+  const pace = info.inShift && info.elapsedMs > 0 ? total / (info.elapsedMs / 3600000) : 0;
+  const projected = info.inShift ? Math.round(total + pace * ((info.endMs - cairoMs()) / 3600000)) : total;
+
+  const tiles = [
+    { t: "Transfers today", v: total, d: "target " + eodTarget + " by 01:30", k: "k-acc" },
+    { t: "Ahead of pace", v: g, d: "green seats", k: "k-ok" },
+    { t: "On the line", v: y, d: "need one this hour", k: "k-warn" },
+    { t: "Behind — logout risk", v: r, d: "red seats", k: "k-bad" },
+    { t: "Projected EOD", v: projected, d: (projected >= eodTarget ? "clears" : "misses by " + (eodTarget - projected)) + " floor target", k: projected >= eodTarget ? "k-ok" : "k-warn" }
+  ];
+  const box = $("kpis"); box.textContent = "";
+  for (const x of tiles) {
+    const n = el("div", "kpi " + x.k);
+    n.appendChild(el("div", "t", x.t));
+    n.appendChild(el("div", "v mono", x.v));
+    n.appendChild(el("div", "d", x.d));
+    box.appendChild(n);
+  }
+}
+
+/* ---------- alarm ---------- */
+function collectAlarms(info, agg) {
+  if (!info.inShift) return [];
+  if (info.msLeftInHour > S.cfg.alertMin * 60000) return [];
+  const out = [];
+  for (const s of S.seats) {
+    if (!s.user || !s.agent) continue;
+    const t = agg.byUser.get(s.user) || 0;
+    if (statusFor(t, info) === "red") out.push({ pc: s.pc, agent: s.agent, user: s.user, have: t, need: requiredAt(info.hourIdx) });
+  }
+  if (S.watcher !== "floor") return out.filter(a => String(a.pc) === S.watcher);
+  return out;
+}
+
+function renderAlert(info, alarms) {
+  const bar = $("alertBar");
+  if (!alarms.length) { bar.classList.add("hidden"); return; }
+  bar.classList.remove("hidden");
+  const secs = Math.max(0, Math.floor(info.msLeftInHour / 1000));
+  const mm = pad(Math.floor(secs / 60)) + ":" + pad(secs % 60);
+  const txt = $("alertText"); txt.textContent = "";
+  txt.appendChild(el("b", null, mm + " left in hour " + info.hourIdx + ". "));
+  txt.appendChild(document.createTextNode(
+    alarms.map(a => a.agent + " (PC " + a.pc + " · " + a.user + ") " + a.have + "/" + a.need).join("   ·   ") +
+    "   —   log a transfer or the client drops the login."
+  ));
+}
+
+let actx = null, alarmTimer = null;
+function beep(freq, when, dur, gainPeak) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = "square"; o.frequency.setValueAtTime(freq, when);
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(gainPeak, when + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+  o.connect(g); g.connect(actx.destination);
+  o.start(when); o.stop(when + dur + 0.05);
+}
+function sirenCycle() {
+  if (!actx) return;
+  const t = actx.currentTime;
+  beep(980, t + 0.00, 0.22, 0.20);
+  beep(740, t + 0.28, 0.22, 0.20);
+  beep(980, t + 0.56, 0.22, 0.20);
+}
+function driveAlarm(alarms) {
+  const want = S.soundOn && alarms.length > 0 && Date.now() > S.snoozeUntil;
+  if (want && !alarmTimer) { sirenCycle(); alarmTimer = setInterval(sirenCycle, 1600); }
+  if (!want && alarmTimer) { clearInterval(alarmTimer); alarmTimer = null; }
+}
+async function toggleSound() {
+  const btn = $("soundBtn");
+  if (S.soundOn) {
+    S.soundOn = false; if (alarmTimer) { clearInterval(alarmTimer); alarmTimer = null; }
+    btn.textContent = "🔕 Alarm off"; btn.classList.remove("live"); btn.classList.add("off");
+    return;
+  }
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") await actx.resume();
+    S.soundOn = true;
+    btn.textContent = "🔔 Alarm armed"; btn.classList.add("live"); btn.classList.remove("off");
+    sirenCycle();
+  } catch (e) { toast("This browser blocked the alarm sound."); }
+}
+
+/* ---------- toast ---------- */
+let toastTimer = null;
+function toast(msg) {
+  let t = document.querySelector(".toast");
+  if (!t) { t = el("div", "toast"); document.body.appendChild(t); }
+  t.textContent = msg;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.remove(); }, 4200);
+}
+function setSync() {
+  const d = $("syncDot"), t = $("syncText");
+  if (S.mode === "db") {
+    d.classList.toggle("off", !S.canWrite);
+    t.textContent = S.canWrite ? "Shared board — every screen sees the same numbers live." : "Shared board — read only on this screen.";
+  } else {
+    d.classList.add("off");
+    t.textContent = "Local mode — numbers are kept in this browser only.";
+  }
+}
+
+/* ---------- drawers ---------- */
+function closeDrawers() { $("overlays").textContent = ""; }
+function drawer(title, build) {
+  const host = $("overlays"); host.textContent = "";
+  const scrim = el("div", "scrim");
+  scrim.addEventListener("click", closeDrawers);
+  const d = el("div", "drawer");
+  const h = el("header");
+  h.appendChild(el("h2", null, title));
+  const x = el("button", "btn sm", "Close"); x.addEventListener("click", closeDrawers);
+  h.appendChild(x);
+  const sc = el("div", "scroll");
+  build(sc);
+  d.appendChild(h); d.appendChild(sc);
+  host.appendChild(scrim); host.appendChild(d);
+}
+
+function field(labelText, inputEl) {
+  const l = el("label", "f");
+  l.appendChild(el("span", null, labelText));
+  l.appendChild(inputEl);
+  return l;
+}
+function input(type, value, attrs) {
+  const i = document.createElement("input");
+  i.type = type; i.value = value === undefined || value === null ? "" : String(value);
+  if (attrs) for (const k in attrs) i.setAttribute(k, attrs[k]);
+  return i;
+}
+
+function openSettings() {
+  drawer("Settings", sc => {
+    /* shift */
+    const fsA = el("div", "fieldset");
+    fsA.appendChild(el("div", "lg", "Shift & pace rule"));
+    const g = el("div", "grid2");
+    const iStart = input("time", hhmm(S.cfg.startMin));
+    const iEnd = input("time", hhmm(S.cfg.endMin));
+    const iTarget = input("number", S.cfg.target, { min: "1", step: "1" });
+    const iAlert = input("number", S.cfg.alertMin, { min: "1", max: "59", step: "1" });
+    g.appendChild(field("Shift starts (Cairo)", iStart));
+    g.appendChild(field("Shift ends (Cairo)", iEnd));
+    g.appendChild(field("Transfers required per hour", iTarget));
+    g.appendChild(field("Alarm when red and minutes left ≤", iAlert));
+    fsA.appendChild(g);
+    const live = el("div", "note");
+    const refreshLive = () => {
+      const a = minFromInput(iStart.value), b = minFromInput(iEnd.value);
+      if (a === null || b === null) { live.textContent = ""; return; }
+      let len = b - a; if (len <= 0) len += 1440;
+      const hrs = Math.round(len / 60);
+      live.textContent = "";
+      live.appendChild(document.createTextNode("That is "));
+      live.appendChild(el("b", null, hrs + " hours"));
+      live.appendChild(document.createTextNode(", so the end-of-day target per agent becomes "));
+      live.appendChild(el("b", null, String(hrs * (parseInt(iTarget.value, 10) || 1))));
+      live.appendChild(document.createTextNode(". Set the end to 00:30 if you want an 8-transfer day."));
+    };
+    [iStart, iEnd, iTarget].forEach(i => i.addEventListener("input", refreshLive));
+    refreshLive();
+    fsA.appendChild(live);
+    sc.appendChild(fsA);
+
+    /* live sheet */
+    const fsS = el("div", "fieldset");
+    fsS.appendChild(el("div", "lg", "Live Google Sheet"));
+    const iUrl = input("url", S.sheet.url, { placeholder: "https://docs.google.com/spreadsheets/d/…" });
+    fsS.appendChild(field("Sheet link — the published CSV link, or just the normal sheet link", iUrl));
+    const g2 = el("div", "grid2");
+    const iEvery = input("number", S.sheet.every, { min: "15", step: "5" });
+    const sBy = document.createElement("select");
+    [["user", "a login code"], ["agent", "an agent name"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sBy.appendChild(o); });
+    sBy.value = S.sheet.by;
+    const sFmt = document.createElement("select");
+    [["mdy", "Month/Day/Year"], ["dmy", "Day/Month/Year"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sFmt.appendChild(o); });
+    sFmt.value = S.sheet.fmt;
+    const iTs = input("number", S.sheet.ts, { min: "0", step: "1" });
+    const iId = input("number", S.sheet.id, { min: "0", step: "1" });
+    const iCnt = input("number", S.sheet.cnt, { min: "-1", step: "1" });
+    g2.appendChild(field("Read it every … seconds", iEvery));
+    g2.appendChild(field("The agent column holds", sBy));
+    g2.appendChild(field("Date order in the sheet", sFmt));
+    g2.appendChild(field("Timestamp column number (0 = first)", iTs));
+    g2.appendChild(field("Identifier column number", iId));
+    g2.appendChild(field("Transfers column number (−1 = one per row)", iCnt));
+    fsS.appendChild(g2);
+    const sNote = el("div", "note");
+    sNote.appendChild(document.createTextNode("Columns are detected automatically on the first successful read; the numbers above are only there to correct it. "));
+    sNote.appendChild(el("b", null, "A normal sheet link is turned into Google's uncached CSV endpoint"));
+    sNote.appendChild(document.createTextNode(", which reflects a form submission within seconds — a \u201cpublish to web\u201d link can lag up to 5 minutes. The sheet must be viewable by anyone with the link."));
+    fsS.appendChild(sNote);
+    const bTest = el("button", "btn sm", "Save link and test now");
+    bTest.addEventListener("click", async () => {
+      S.sheet.url = iUrl.value.trim();
+      S.sheet.every = Math.max(15, parseInt(iEvery.value, 10) || 60);
+      S.sheet.by = sBy.value; S.sheet.fmt = sFmt.value;
+      S.sheet.ts = parseInt(iTs.value, 10) || 0;
+      S.sheet.id = parseInt(iId.value, 10) || 0;
+      S.sheet.cnt = parseInt(iCnt.value, 10);
+      if (isNaN(S.sheet.cnt)) S.sheet.cnt = -1;
+      S.sheet.mapped = true;
+      await store.saveConfig();
+      startSheetTimer();
+      await pullSheet(true);
+    });
+    fsS.appendChild(bTest);
+    sc.appendChild(fsS);
+
+    /* roster */
+    const fsB = el("div", "fieldset");
+    fsB.appendChild(el("div", "lg", "Roster — login codes stay with the PC"));
+    const tbl = el("table", "rostertable");
+    const thead = el("thead"); const trh = el("tr");
+    ["PC", "Login code", "Agent name"].forEach(t => trh.appendChild(el("th", null, t)));
+    thead.appendChild(trh); tbl.appendChild(thead);
+    const tb = el("tbody");
+    const rows = [];
+    for (const s of S.seats) {
+      const tr = el("tr");
+      const td0 = el("td", "pcc", "PC " + pad(s.pc));
+      const iu = input("text", s.user, { placeholder: "—", inputmode: "numeric" });
+      const ia = input("text", s.agent, { placeholder: "to be hired" });
+      const td1 = el("td"); td1.appendChild(iu);
+      const td2 = el("td"); td2.appendChild(ia);
+      tr.appendChild(td0); tr.appendChild(td1); tr.appendChild(td2);
+      tb.appendChild(tr);
+      rows.push({ pc: s.pc, iu, ia });
+    }
+    tbl.appendChild(tb);
+    fsB.appendChild(tbl);
+    sc.appendChild(fsB);
+
+    /* actions */
+    const fsC = el("div", "fieldset");
+    fsC.appendChild(el("div", "lg", "Today's data"));
+    const bRow = el("div", "legend");
+    const bCopy = el("button", "btn sm", "Copy today as CSV");
+    bCopy.addEventListener("click", copyCsv);
+    const bClear = el("button", "btn sm", "Clear today's transfers");
+    bClear.addEventListener("click", async () => {
+      if (bClear.dataset.armed !== "1") { bClear.dataset.armed = "1"; bClear.textContent = "Click again to wipe " + S.events.length + " records"; bClear.classList.add("off"); return; }
+      await store.clearDay(S.dayKey); closeDrawers(); toast("Today's transfers cleared.");
+    });
+    bRow.appendChild(bCopy); bRow.appendChild(bClear);
+    fsC.appendChild(bRow);
+    fsC.appendChild(el("div", "note", "Transfers are stamped with the agent who was in the seat at the time, so swapping seats later never moves past credit."));
+    sc.appendChild(fsC);
+
+    const save = el("button", "btn primary", "Save settings");
+    save.addEventListener("click", async () => {
+      const a = minFromInput(iStart.value), b = minFromInput(iEnd.value);
+      if (a !== null) S.cfg.startMin = a;
+      if (b !== null) S.cfg.endMin = b;
+      S.cfg.target = Math.max(1, parseInt(iTarget.value, 10) || 1);
+      S.cfg.alertMin = Math.min(59, Math.max(1, parseInt(iAlert.value, 10) || 15));
+      const urlChanged = iUrl.value.trim() !== S.sheet.url;
+      S.sheet.url = iUrl.value.trim();
+      S.sheet.every = Math.max(15, parseInt(iEvery.value, 10) || 60);
+      S.sheet.by = sBy.value; S.sheet.fmt = sFmt.value;
+      S.sheet.ts = parseInt(iTs.value, 10) || 0;
+      S.sheet.id = parseInt(iId.value, 10) || 0;
+      S.sheet.cnt = isNaN(parseInt(iCnt.value, 10)) ? -1 : parseInt(iCnt.value, 10);
+      if (urlChanged) S.sheet.mapped = false;
+      for (const r of rows) {
+        const s = seatByPc(r.pc);
+        s.user = r.iu.value.trim();
+        s.agent = r.ia.value.trim();
+      }
+      await store.saveConfig();
+      buildFloor(); fillWatcher(); renderAll();
+      startSheetTimer(); setSheetChip();
+      if (S.sheet.url) pullSheet(false);
+      closeDrawers(); toast("Settings saved.");
+    });
+    sc.appendChild(save);
+  });
+}
+
+/* ---------- CSV ---------- */
+function parseCSV(text) {
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += c;
+    } else {
+      if (c === '"') q = true;
+      else if (c === "," || c === "\t") { row.push(cur); cur = ""; }
+      else if (c === "\n") { row.push(cur); cur = ""; rows.push(row); row = []; }
+      else if (c !== "\r") cur += c;
+    }
+  }
+  row.push(cur);
+  if (row.length > 1 || row[0].trim() !== "") rows.push(row);
+  return rows.filter(r => r.some(c => c.trim() !== ""));
+}
+
+function parseStamp(str, dmy) {
+  const s = String(str || "").trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(s);
+  if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+  m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})[, ]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM|am|pm)?/.exec(s);
+  if (m) {
+    let H = +m[4]; const ap = (m[7] || "").toUpperCase();
+    if (ap === "PM" && H < 12) H += 12;
+    if (ap === "AM" && H === 12) H = 0;
+    const a = +m[1], b = +m[2];
+    const day = dmy ? a : b, mon = dmy ? b : a;
+    return Date.UTC(+m[3], mon - 1, day, H, +m[5], +(m[6] || 0));
+  }
+  return null;
+}
+
+/* ---------- live Google Sheet ----------
+   A published sheet sends CORS headers, so a normal web host can read it
+   directly. Hosts that set a strict connect-src (Claude artifacts among
+   them) block the request in the browser; we detect that and fall back
+   to the paste importer. */
+
+function normalizeSheetUrl(raw) {
+  const u = String(raw || "").trim();
+  if (!u) return "";
+  /* already a "publish to web" CSV link */
+  if (/\/spreadsheets\/d\/e\/[^/]+\/pub/.test(u)) {
+    let out = u.split("#")[0];
+    if (!/output=csv/.test(out)) out += (out.indexOf("?") < 0 ? "?" : "&") + "single=true&output=csv";
+    return out;
+  }
+  /* a normal sheet link -> the gviz CSV endpoint, which is not cached */
+  const m = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/.exec(u);
+  if (m) {
+    const g = /[#&?]gid=(\d+)/.exec(u);
+    return "https://docs.google.com/spreadsheets/d/" + m[1] + "/gviz/tq?tqx=out:csv&gid=" + (g ? g[1] : "0");
+  }
+  return u;
+}
+
+function autoMap(head) {
+  const find = re => { const i = head.findIndex(h => re.test(h)); return i < 0 ? null : i; };
+  const ts = find(/time|stamp|date|تاريخ|وقت/i);
+  const id = find(/user|ext|login|code|رقم/i);
+  const ag = find(/agent|name|اسم/i);
+  const cnt = find(/transfer|sale|count|qty|how many|number/i);
+  return {
+    ts: ts === null ? 0 : ts,
+    id: id !== null ? id : (ag !== null ? ag : (head.length > 1 ? 1 : 0)),
+    cnt: cnt !== null ? cnt : (head.length > 2 ? 2 : -1),
+    by: id !== null ? "user" : "agent"
+  };
+}
+
+function rowsToEvents(rows, m, info) {
+  const out = [], dmy = m.fmt === "dmy";
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    const rawId = String(row[m.id] || "").trim();
+    if (!rawId) continue;
+    const ms = parseStamp(row[m.ts], dmy);
+    if (ms === null) continue;
+    if (ms < info.startMs || ms >= info.endMs) continue;
+    const seat = m.by === "user"
+      ? S.seats.find(x => x.user && x.user === rawId)
+      : S.seats.find(x => x.agent && x.agent.toLowerCase() === rawId.toLowerCase());
+    if (!seat) continue;
+    let n = m.cnt < 0 ? 1 : parseInt(String(row[m.cnt] || "1").replace(/[^0-9-]/g, ""), 10);
+    if (isNaN(n) || n <= 0) n = 1;
+    out.push({
+      id: "s_" + r + "_" + hash(row.join("|")),
+      day: info.dayKey, ms, pc: seat.pc, user: seat.user,
+      agent: seat.agent || rawId, count: n, src: "sheet"
+    });
+  }
+  return out;
+}
+
+let sheetTimer = null, sheetBusy = false;
+
+async function pullSheet(manual) {
+  const url = normalizeSheetUrl(S.sheet.url);
+  if (!url) { S.sheetState = { status: "idle", at: 0, msg: "", rows: 0 }; setSheetChip(); return; }
+  if (sheetBusy) return;
+  sheetBusy = true;
+  if (manual) { S.sheetState.status = "pulling"; setSheetChip(); }
+  try {
+    const bust = url + (url.indexOf("?") < 0 ? "?" : "&") + "_=" + Date.now();
+    const res = await fetch(bust, { cache: "no-store", redirect: "follow" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const text = await res.text();
+    if (/^\s*</.test(text)) throw new Error("got a web page, not CSV — check the link is published");
+    const rows = parseCSV(text);
+    if (rows.length < 2) throw new Error("the sheet has no data rows yet");
+
+    if (!S.sheet.mapped) {
+      const guess = autoMap(rows[0].map(h => h.trim()));
+      S.sheet.ts = guess.ts; S.sheet.id = guess.id; S.sheet.cnt = guess.cnt; S.sheet.by = guess.by;
+      S.sheet.mapped = true;
+      store.saveConfig();
+    }
+
+    const info = shiftInfo(cairoMs());
+    const fresh = rowsToEvents(rows, S.sheet, info);
+    const freshIds = new Set(fresh.map(e => e.id));
+    const known = new Map(S.events.filter(e => e.src === "sheet").map(e => [e.id, e]));
+
+    const toAdd = fresh.filter(e => !known.has(e.id));
+    const toDrop = [...known.keys()].filter(id => !freshIds.has(id));
+    for (const id of toDrop) await store.removeEvent(id, info.dayKey);
+    if (toAdd.length) await store.addMany(toAdd);
+
+    S.sheetState = { status: "ok", at: Date.now(), msg: "", rows: fresh.length };
+    if (manual) toast(fresh.length + " rows read from the sheet · " + toAdd.length + " new.");
+  } catch (err) {
+    const blocked = (err instanceof TypeError) || /Failed to fetch|NetworkError|Load failed/i.test(String(err && err.message));
+    S.sheetState = {
+      status: blocked ? "blocked" : "error",
+      at: Date.now(),
+      msg: blocked ? "this host blocks calls to Google — use Import sheet, or open the GitHub Pages copy" : String(err && err.message || err),
+      rows: 0
+    };
+    if (manual) toast(blocked ? "Blocked by this host. Paste the rows under Import sheet instead." : "Sheet error: " + S.sheetState.msg);
+  } finally {
+    sheetBusy = false;
+    setSheetChip();
+    renderAll();
+  }
+}
+
+function startSheetTimer() {
+  if (sheetTimer) { clearInterval(sheetTimer); sheetTimer = null; }
+  if (!S.sheet.url) return;
+  const every = Math.max(15, Number(S.sheet.every) || 60) * 1000;
+  sheetTimer = setInterval(() => pullSheet(false), every);
+}
+
+function setSheetChip() {
+  const d = $("sheetDot"), t = $("sheetText");
+  const st = S.sheetState;
+  d.classList.add("off");
+  if (!S.sheet.url) { t.textContent = "Google Sheet not connected"; return; }
+  if (st.status === "ok") {
+    d.classList.remove("off");
+    const a = new Date(st.at);
+    t.textContent = "Sheet synced " + pad(a.getHours()) + ":" + pad(a.getMinutes()) + ":" + pad(a.getSeconds()) +
+      " · " + st.rows + " rows · every " + (Math.max(15, Number(S.sheet.every) || 60)) + "s";
+  } else if (st.status === "pulling") t.textContent = "Reading the sheet…";
+  else if (st.status === "blocked") t.textContent = "Sheet blocked on this host — " + st.msg;
+  else if (st.status === "error") t.textContent = "Sheet error — " + st.msg;
+  else t.textContent = "Sheet connected, not read yet";
+}
+
+function openImport() {
+  drawer("Import from the Google Sheet", sc => {
+    const intro = el("div", "fieldset");
+    intro.appendChild(el("div", "lg", "How this works"));
+    const n1 = el("div", "note");
+    n1.appendChild(document.createTextNode("Use this when the live link cannot be read. "));
+    n1.appendChild(el("b", null, "Claude artifacts block every call to another site"));
+    n1.appendChild(document.createTextNode(
+      ", Google included, so the automatic sync only runs on an ordinary web host such as GitHub Pages. " +
+      "Set the link under Settings → Live Google Sheet; if the status line says it is blocked, paste the rows here instead. " +
+      "Rows are matched on their position and content, so pasting the whole sheet again only adds what is new."));
+    intro.appendChild(n1);
+    sc.appendChild(intro);
+
+    const fs = el("div", "fieldset");
+    fs.appendChild(el("div", "lg", "Paste the rows"));
+    const ta = el("textarea", "ta");
+    ta.placeholder = "Timestamp,Agent,User,Transfers\n07/12/2026 17:04:11,David,4137,1\n…";
+    fs.appendChild(ta);
+
+    const g = el("div", "grid2");
+    const selTs = document.createElement("select"), selId = document.createElement("select"),
+      selCnt = document.createElement("select"), selMatch = document.createElement("select"),
+      selFmt = document.createElement("select");
+    [["agent", "Agent name"], ["user", "Login code"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; selMatch.appendChild(o); });
+    [["mdy", "Month/Day/Year"], ["dmy", "Day/Month/Year"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; selFmt.appendChild(o); });
+    selMatch.value = "user";
+    g.appendChild(field("Timestamp column", selTs));
+    g.appendChild(field("Identifier column", selId));
+    g.appendChild(field("Transfers column", selCnt));
+    g.appendChild(field("Identifier is a", selMatch));
+    g.appendChild(field("Date order in the sheet", selFmt));
+    fs.appendChild(g);
+    const prev = el("div", "note", "Paste something to see a preview.");
+    fs.appendChild(prev);
+
+    let parsed = null;
+    function fillSelects() {
+      const rows = parseCSV(ta.value);
+      if (rows.length < 2) { parsed = null; prev.textContent = "Paste at least a header row and one data row."; return; }
+      parsed = rows;
+      const head = rows[0].map(h => h.trim());
+      [selTs, selId, selCnt].forEach(sel => {
+        sel.textContent = "";
+        head.forEach((h, i) => { const o = document.createElement("option"); o.value = String(i); o.textContent = h || ("Column " + (i + 1)); sel.appendChild(o); });
+      });
+      const find = re => { const i = head.findIndex(h => re.test(h)); return i < 0 ? null : String(i); };
+      selTs.value = find(/time|stamp|date|تاريخ|وقت/i) || "0";
+      selId.value = find(/user|ext|login|code|agent|name/i) || (head.length > 1 ? "1" : "0");
+      selCnt.value = find(/transfer|sale|count|qty|number|no\.?$/i) || (head.length > 2 ? "2" : "0");
+      if (/user|ext|login|code/i.test(head[+selId.value] || "")) selMatch.value = "user"; else selMatch.value = "agent";
+      preview();
+    }
+    function build() {
+      if (!parsed) return [];
+      return rowsToEvents(parsed, {
+        ts: +selTs.value, id: +selId.value, cnt: +selCnt.value,
+        by: selMatch.value, fmt: selFmt.value
+      }, shiftInfo(cairoMs()));
+    }
+    function preview() {
+      const evs = build();
+      const known = new Set(S.events.map(e => e.id));
+      const fresh = evs.filter(e => !known.has(e.id));
+      prev.textContent = "";
+      prev.appendChild(el("b", null, evs.length + " rows match today's shift and a seat"));
+      prev.appendChild(document.createTextNode(" · " + fresh.length + " of them are new · " +
+        evs.reduce((a, e) => a + e.count, 0) + " transfers in total. Rows outside " +
+        hhmm(S.cfg.startMin) + "–" + hhmm(S.cfg.endMin) + ", or with an unknown name or code, are skipped."));
+    }
+    ta.addEventListener("input", fillSelects);
+    [selTs, selId, selCnt, selMatch, selFmt].forEach(s => s.addEventListener("change", preview));
+
+    const go = el("button", "btn primary", "Import rows");
+    go.addEventListener("click", async () => {
+      const evs = build();
+      if (!evs.length) { toast("Nothing to import — check the column mapping."); return; }
+      go.disabled = true; go.textContent = "Importing…";
+      const n = await store.addMany(evs);
+      closeDrawers(); toast("Imported " + n + " rows from the sheet.");
+    });
+    fs.appendChild(go);
+    sc.appendChild(fs);
+  });
+}
+
+function copyCsv() {
+  const rows = [["timestamp_cairo", "pc", "login_code", "agent", "transfers", "source"]];
+  [...S.events].sort((a, b) => a.ms - b.ms).forEach(e => {
+    const d = new Date(e.ms);
+    rows.push([
+      d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()) + " " + pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()) + ":" + pad(d.getUTCSeconds()),
+      e.pc, e.user, e.agent, e.count, e.src
+    ]);
+  });
+  const csv = rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? '"' + String(c).replace(/"/g, '""') + '"' : String(c)).join(",")).join("\n");
+  navigator.clipboard.writeText(csv).then(() => toast("Today's transfers copied as CSV."), () => toast("The browser blocked the copy."));
+}
+
+/* ---------- watcher picker ---------- */
+function fillWatcher() {
+  const sel = $("whoAmI");
+  const prev = S.watcher;
+  sel.textContent = "";
+  const o0 = document.createElement("option"); o0.value = "floor"; o0.textContent = "TL — alarm for the whole floor";
+  sel.appendChild(o0);
+  for (const s of S.seats) {
+    if (!s.user) continue;
+    const o = document.createElement("option");
+    o.value = String(s.pc);
+    o.textContent = "PC " + s.pc + " — " + (s.agent || "vacant") + " (" + s.user + ")";
+    sel.appendChild(o);
+  }
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : "floor";
+  S.watcher = sel.value;
+}
+
+/* ---------- boot ---------- */
+async function boot() {
+  try {
+    const w = localStorage.getItem("aca.watcher"); if (w) S.watcher = w;
+    S.soundOn = false;
+  } catch (e) { }
+
+  $("btnSettings").addEventListener("click", openSettings);
+  $("btnImport").addEventListener("click", openImport);
+  $("soundBtn").addEventListener("click", toggleSound);
+  $("btnSync").addEventListener("click", () => {
+    if (!S.sheet.url) { openSettings(); toast("Add the sheet link first."); return; }
+    pullSheet(true);
+  });
+  $("snoozeBtn").addEventListener("click", () => {
+    S.snoozeUntil = Date.now() + 5 * 60000;
+    if (alarmTimer) { clearInterval(alarmTimer); alarmTimer = null; }
+    toast("Alarm silenced for 5 minutes.");
+  });
+  $("whoAmI").addEventListener("change", e => {
+    S.watcher = e.target.value;
+    try { localStorage.setItem("aca.watcher", S.watcher); } catch (err) { }
+    renderAll();
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { closeDrawers(); S.picked = null; seatNodes.forEach(o => o.root.classList.remove("picked")); } });
+
+  buildFloor();
+  fillWatcher();
+  S.dayKey = shiftInfo(cairoMs()).dayKey;
+  S.events = S.mode === "local" ? localEvents(S.dayKey) : [];
+  renderAll();
+  setSync();
+
+  await store.init();
+  setSync();
+  const saved = await store.loadConfig();
+  if (saved) {
+    if (saved.cfg) S.cfg = { ...DEFAULT_CFG, ...saved.cfg };
+    if (saved.sheet) S.sheet = { ...DEFAULT_SHEET, ...saved.sheet };
+    if (Array.isArray(saved.seats) && saved.seats.length) {
+      S.seats = DEFAULT_SEATS.map(d => {
+        const f = saved.seats.find(x => Number(x.pc) === d.pc);
+        return f ? { pc: d.pc, user: String(f.user || ""), agent: String(f.agent || "") } : { ...d };
+      });
+    }
+    buildFloor(); fillWatcher();
+  }
+  store.subscribe(S.dayKey, evs => { S.events = evs; renderAll(); });
+  renderAll();
+  setSheetChip();
+  if (S.sheet.url) { startSheetTimer(); pullSheet(false); }
+
+  setInterval(() => { if (!S.dragging) renderAll(); }, 1000);
+}
+
+boot();
+</script>
+</body>
+</html>
